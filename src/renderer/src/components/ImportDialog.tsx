@@ -69,12 +69,12 @@ export function ImportDialog(): JSX.Element {
         <button className="btn primary" disabled={!sel.size || busy} onClick={apply}>{busy ? '가져오는 중...' : `${sel.size}개 가져오기`}</button>
       </>}>
       <div className="modal-body">
-        <div className="notice">
-          {!isWindows ? <>PuTTY 세션(<span className="kbd">~/.putty/sessions</span>)</> : 'PuTTY 저장 세션(레지스트리)'}과 <span className="kbd">~/.ssh/config</span>를 읽어 옵니다. 호스트·포트·사용자·키 파일·포트 포워딩·시리얼 설정·인코딩이 옮겨집니다.
+        <div className="notice"><div>
+          {!isWindows ? <>PuTTY 세션(<span className="kbd">~/.putty/sessions</span>)</> : 'PuTTY 저장 세션(레지스트리)'}과 <span className="kbd">~/.ssh/config</span>를 읽어 옵니다. 호스트·포트·사용자·키 파일·포트 포워딩·시리얼 설정·인코딩이 옮겨집니다.{' '}
           {!isWindows && 'Windows에서 쓰던 서버·비밀번호를 그대로 옮기려면 Windows의 BrightTerm에서 설정 → 백업 내보내기 후 여기서 백업 가져오기를 쓰세요. '}
           PuTTY는 비밀번호를 저장하지 않으므로, 비밀번호는 처음 접속할 때 한 번 입력하면 저장됩니다.
           {!vault.unlocked && ' (볼트가 잠겨 있으면 키 파일은 볼트에 복사되지 않습니다)'}
-        </div>
+        </div></div>
         <div className="row">
           <button className="btn" disabled={awsBusy} onClick={scanAws}><Cloud size={14} />{awsBusy ? 'AWS 전 리전 조회 중...' : 'AWS EC2 불러오기'}</button>
           <span className="muted">aws CLI 자격 증명으로 인스턴스를 읽습니다. 사설 IP 서버는 같은 VPC 의 배스천을 점프 호스트로 잇고, 키는 ~/.ssh/&lt;키 이름&gt;.pem 에서 찾습니다.</span>

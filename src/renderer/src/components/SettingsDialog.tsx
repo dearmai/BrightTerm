@@ -199,7 +199,7 @@ export function SettingsDialog({ section }: { section?: string }): JSX.Element {
           )}
           {sec === 'backup' && (
             <>
-              <div className="notice">백업 파일에는 서버 목록·설정·스니펫과 <b>암호화된</b> 볼트가 들어 있습니다. 다른 PC에서 가져온 뒤 같은 마스터 비밀번호로 열 수 있습니다.</div>
+              <div className="notice"><div>백업 파일에는 서버 목록·설정·스니펫과 <b>암호화된</b> 볼트가 들어 있습니다. 다른 PC에서 가져온 뒤 같은 마스터 비밀번호로 열 수 있습니다.</div></div>
               <div className="row">
                 <button className="btn primary" onClick={async () => { try { const p = await api.backup.export(); if (p) st().toast('ok', `백업 저장: ${p}`) } catch (e) { st().toast('error', (e as Error).message) } }}>백업 내보내기</button>
                 <button className="btn" onClick={async () => {
