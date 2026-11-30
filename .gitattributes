@@ -1,2 +1,5 @@
 *.cmd text eol=crlf
 *.sh text eol=lf
+# 고지 원문은 OS 와 상관없이 같은 바이트여야 한다 (gen-notices 가 패키지 원문의 CRLF 는 그대로 둠)
+scripts/licenses/*.txt text eol=lf
+THIRD_PARTY_NOTICES.txt -text
