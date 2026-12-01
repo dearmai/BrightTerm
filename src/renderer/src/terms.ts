@@ -102,12 +102,38 @@ export function ensureEntry(sessionId: string): TermEntry {
     e.webgl = gl
   } catch { /* DOM renderer fallback */ }
   const entry = e
-  // xterm can turn wheel events into arrow keys in the alternate screen even
-  // without mouse tracking. With reporting blocked, those must stay local too.
+  // Keep only one command channel in flight; merge consecutive wheel events.
+  const scrollQueue: number[] = []
+  let scrolling = false
+  const scrollTmux = async (): Promise<void> => {
+    if (scrolling) return
+    scrolling = true
+    try {
+      while (scrollQueue.length && entries.get(sessionId) === entry && useApp.getState().sessions[sessionId]?.tmuxMouse === false) {
+        await api.session.tmuxScroll(sessionId, scrollQueue.shift()!)
+      }
+    } catch (error) {
+      useApp.getState().toast('error', `tmux 스크롤 실패: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      scrollQueue.length = 0
+      scrolling = false
+    }
+  }
+  // xterm converts alternate-screen wheel events to arrow keys without mouse
+  // tracking. Suppress that fallback when tmux mouse mode or reporting is off.
   el.addEventListener('wheel', (event) => {
-    if (mouseBlocked(sessionId) && term.buffer.active.type === 'alternate') {
+    if (term.buffer.active.type === 'alternate' &&
+      (mouseBlocked(sessionId) || useApp.getState().sessions[sessionId]?.tmuxMouse === false)) {
       event.preventDefault()
       event.stopPropagation()
+      if (!event.ctrlKey && event.deltaY && useApp.getState().sessions[sessionId]?.tmuxMouse === false) {
+        const pixels = event.deltaMode === 1 ? event.deltaY * settings.fontSize : event.deltaMode === 2 ? event.deltaY * el.clientHeight : event.deltaY
+        const lines = Math.sign(pixels) * Math.min(1000, Math.max(1, Math.round(Math.abs(pixels) / (term.options.fontSize! * term.options.lineHeight!))))
+        const last = scrollQueue.length - 1
+        if (last >= 0 && Math.sign(scrollQueue[last]) === Math.sign(lines)) scrollQueue[last] = Math.sign(lines) * Math.min(1000, Math.abs(scrollQueue[last] + lines))
+        else scrollQueue.push(lines)
+        void scrollTmux()
+      }
     }
   }, { capture: true, passive: false })
   term.onData((d) => {

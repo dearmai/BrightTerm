@@ -37,6 +37,19 @@ const paneTarget = (name: string): string => q(`=${name}:`)
 /** 이미 있는 tmux 세션의 마우스 모드를 바꾸는 sh 스크립트 */
 export const tmuxMouseScript = (name: string, on: boolean): string => `tmux set-option -t ${paneTarget(name)} mouse ${on ? 'on' : 'off'} >/dev/null\n`
 
+/** 키 입력을 건드리지 않고 활성 패널의 tmux 기록을 스크롤한다. 아래 끝에서는 복사 모드를 끝낸다. */
+export function tmuxScrollScript(name: string, lines: number): string {
+  if (!Number.isSafeInteger(lines) || !lines || Math.abs(lines) > 1000) throw new Error('잘못된 스크롤 범위')
+  const locate = `pane=$(tmux display-message -p -t ${paneTarget(name)} '#{pane_id}') || exit 1\n`
+  const mode = `mode=$(tmux display-message -p -t "$pane" '#{pane_mode}') || exit 1\n`
+  const enter = lines < 0
+    ? `if [ -z "$mode" ]; then tmux copy-mode -t "$pane" || exit 1; elif [ "$mode" != copy-mode ]; then exit 0; fi\n`
+    : `[ "$mode" = copy-mode ] || exit 0\n`
+  const scroll = `tmux send-keys -t "$pane" -X -N ${Math.abs(lines)} scroll-${lines < 0 ? 'up' : 'down'}\n`
+  const leave = lines > 0 ? `if [ "$(tmux display-message -p -t "$pane" '#{scroll_position}')" = 0 ]; then tmux send-keys -t "$pane" -X cancel; fi\n` : ''
+  return locate + mode + enter + scroll + leave
+}
+
 /** 자동 실행 명령을 줄 단위로 — 빈 줄과 # 주석 줄은 뺀다 */
 export function startupLines(h: Pick<Host, 'startupCommand'>): string[] {
   return (h.startupCommand ?? '').split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l.trim() && !/^\s*#/.test(l))

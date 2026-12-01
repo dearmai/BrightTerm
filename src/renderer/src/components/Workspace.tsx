@@ -199,7 +199,7 @@ function Pane({ tab, pane }: { tab: Tab; pane: PaneNode }): JSX.Element {
         onClick: () => {
           const on = !info.tmuxMouse
           api.session.tmuxMouse(pane.sessionId, on)
-            .then(() => st().toast('info', on ? 'tmux 마우스 모드 켜짐 — 휠로 tmux 기록을 스크롤합니다' : 'tmux 마우스 모드 꺼짐 — 드래그 선택이 유지되고, 휠은 ↑/↓ 방향키로 전달됩니다'))
+            .then(() => st().toast('info', on ? 'tmux 마우스 모드 켜짐 — 휠로 tmux 기록을 스크롤합니다' : 'tmux 마우스 모드 꺼짐 — 드래그 선택을 유지하며 휠로 tmux 기록을 스크롤합니다'))
             .catch((e) => st().toast('error', `마우스 모드를 바꾸지 못했습니다: ${(e as Error).message}`))
         }
       }] : []),

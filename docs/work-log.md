@@ -563,3 +563,34 @@
 - 직접 검증: npm.cmd run typecheck, npm.cmd run build, git diff --check 통과. node test/e2e-sidebar-keyboard.mjs에서 실제 Windows Electron 앱의 탐색·폴더·검색·편집·입력 분리 및 Enter 단일 연결을 확인했다.
 - 최초 앱 테스트는 Windows 제한 샌드박스의 Electron 설치 경로 ACL 오류로 실행되지 않았다. 승인된 샌드박스 밖 실행에서 통과했으며 앱의 샌드박스 설정이나 파일 ACL은 변경하지 않았다.
 - 사용자 실사용 확인, 스크린리더, Linux/macOS 실행과 배포 패키지 검증은 수행하지 않았다. out/, dist/, node_modules/는 변경 산출물에 포함하지 않는다.
+
+
+## 2026-12-01 — SFTP 전송 요약, 의존성 보안 갱신 및 tmux 휠 스크롤
+
+### 변경 내용
+
+- 작업 트리에 남아 있던 SFTP 전송 요약 변경을 함께 정리했다. 업로드·다운로드 전에 하위 폴더의 파일을 열거하고 작업 묶음 ID와 시작·갱신 시각을 기록한다.
+- SFTP 패널에 완료/전체 파일 수, 평균 전송 속도와 예상 잔여시간, 실패·취소 수를 표시한다. 진행 중인 묶음의 완료 기록은 이력 지우기에서도 유지해 집계가 흔들리지 않게 했다. 업로드 실패 후 대기 파일은 취소 상태로 처리한다.
+- `npm audit`에서 보고된 7건(중간 6건, 치명적 1건)을 확인했다. `cross-spawn`을 7.1.2로 갱신하고 취약한 minimatch 7~10 범위에만 override를 적용해 11.0.10을 사용한다. electron-builder의 주요 버전을 낮추는 `audit fix --force`는 사용하지 않았다.
+- tmux 마우스 모드를 끈 상태의 휠을 방향키로 바꾸지 않고 별도 SSH/local 명령 채널로 tmux 복사 모드의 기록을 스크롤한다. 연속 휠 요청은 순차 처리하며 같은 방향의 대기 요청을 합친다.
+- 아래 끝에서는 복사 모드를 종료해 입력 화면으로 돌아온다. 활성 tmux 패널을 대상으로 하며 마우스 모드를 켜지 않아 일반 드래그 선택을 유지한다.
+- 서버 편집의 긴 tmux 설명은 HelpTip 팝업으로 옮기고, 마우스 모드 전환 안내를 변경된 스크롤 동작에 맞췄다.
+
+### 직접 검증한 결과
+
+- `npm audit --json`: 취약점 0건 확인.
+- `npm ls minimatch cross-spawn`: 의존성 트리 오류 없이 수정 버전 적용 확인. 기존 minimatch 3·5 계열은 유지했다.
+- `npm run typecheck`, `npm run build`, `git diff --check` 통과.
+- electron-builder의 실제 FileMatcher로 앱 파일 포함, 소스맵·테스트·다른 플랫폼의 koffi 바이너리 제외와 macOS arm64 바이너리 포함을 확인했다. macOS universal 모듈 로딩도 확인했다. 전체 패키지 생성 검증과는 구분한다.
+- `BRIGHTTERM_TEST_TMUX=/opt/homebrew/bin/tmux node --test test/tmux-mouse.test.mjs`: 3개 통과. 실제 격리 tmux 서버에서 마우스 off 상태, 반복 상하 스크롤, 아래 끝 복귀, 다른 세션에 영향 없음과 기존 접속·마우스 전환을 확인했다.
+- `node --test test/mouse.test.mjs`: 3개 통과. 마우스 모드 요청 필터, 재접속 초기화, 일반 키와 마우스 보고 구분을 확인했다.
+- `node test/e2e-mouse.mjs`: macOS Electron에서 마우스 보고·재접속·서버별 차단·휠 요청·물리 방향키 전달을 확인했다. 이 테스트의 tmux 스크롤 IPC는 요청 기록용 모의 핸들러로 검증하고, 실제 기록 이동은 위 tmux 테스트로 별도 검증했다.
+- 실제 tmux 검증을 위해 Homebrew로 tmux를 설치했다. 테스트 서버는 임시 소켓을 사용하고 종료·정리했다.
+- `node --test test/transfer-summary.test.mjs test/shellfs.test.mjs`: 8개 통과. 30개를 넘는 파일 집계, 작업 묶음 분리, 지연 시 속도·예상시간, 빈 파일·실패·취소 표시 계산과 기존 셸 파일 처리 테스트를 확인했다.
+
+### 사용자 확인과 미검증 범위
+
+- 사용자는 tmux 마우스 모드 off에서도 일반 터미널처럼 휠로 스크롤하기를 요청했다. 변경 이후 실사용 결과는 아직 확인받지 않았다.
+- 실제 원격 SSH 서버에서 tmux 스크롤, 사용자 tmux 설정·분할 패널 조합, Windows/WSL·Linux·Android 실행은 검증하지 않았다.
+- SFTP 실제 서버의 재귀 전송과 전송 요약 화면은 이번 정리 작업에서 직접 검증하지 않았다.
+- 배포 패키지 생성·설치, 코드 서명, Linux deb 아키텍처·네이티브 바이너리 검증은 수행하지 않았다. `dist/`, `out/`, `node_modules/`는 커밋하지 않는다.

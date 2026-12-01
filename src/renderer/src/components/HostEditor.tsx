@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, KeyRound, Lock, Plus, Trash2, RefreshCw, FileKey, FolderOpen, Search, Check, Copy, SquareTerminal, CircleHelp, X } from 'lucide-react'
 import { useApp, newHost } from '../state'
 import { api } from '../api'
-import { Modal, Field, Seg, ColorPick, Switch, useEscLayer } from './ui'
+import { Modal, Field, Seg, ColorPick, Switch, HelpTip, useEscLayer } from './ui'
 import { ENV_COLORS, ENV_LABELS, OS_LABELS, type Env, type HostOs, type Group, type Host, type InlineJump, type KeyOptions, type ProxyConfig, type ProxyType, type SerialOptions, type TmuxCheck } from '@shared/types'
 import { isMac, isWindows } from '../platform'
 
@@ -470,8 +470,8 @@ export function HostEditor({ host: initial, groupId }: { host?: Host; groupId?: 
                 {h.persist && (
                   <div className="toggle">
                     <div className="t-label">
-                      <span>tmux 마우스 모드</span>
-                      <small>켜면 마우스 휠로 tmux 기록을 스크롤합니다(드래그 선택은 손을 떼면 풀리고 {isMac ? '⌥' : 'Shift'}+드래그로 유지). 끄면 드래그 선택이 유지되지만, tmux의 대체 화면에서는 터미널이 휠을 ↑/↓ 방향키로 바꿔 보냅니다(Page Up/Down 아님). 셸에서는 이전 명령이 나오거나 프로그램의 커서가 움직일 수 있습니다. 휠로 기록을 보려면 마우스 모드를 켜세요. 접속 중에도 패널 우클릭 메뉴에서 바꿀 수 있습니다.</small>
+                      <span>tmux 마우스 모드 <HelpTip title="tmux 마우스 모드">켜면 휠로 tmux 기록을 스크롤합니다. 드래그 선택을 유지하려면 {isMac ? '⌥' : 'Shift'}+드래그를 사용하세요. 끄면 일반 드래그 선택을 유지하면서 휠로 tmux 기록을 스크롤합니다. 휠은 방향키로 전달하지 않으며, 아래 끝까지 내리면 입력 화면으로 돌아옵니다. 접속 중에도 패널 우클릭 메뉴에서 바꿀 수 있습니다.</HelpTip></span>
+                      <small>켜면 휠로 기록 스크롤, 끄면 드래그 선택 유지</small>
                     </div>
                     <Switch value={h.persistMouse ?? true} onChange={(v) => set('persistMouse', v)} />
                   </div>

@@ -66,5 +66,8 @@
     "vite": "^7.3.6",
     "zustand": "^5.0.15"
   },
+  "overrides": {
+    "minimatch@>=7 <11.0.1": "^11.0.1"
+  },
   "desktopName": "kr.balkeunter.brightterm.desktop"
 }

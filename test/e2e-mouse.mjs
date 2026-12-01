@@ -78,6 +78,52 @@ try {
   await move()
   assert.equal(received, '', 'new shell must not inherit old mouse modes')
 
+  // Reproduce tmux's alternate screen and toggle its live session flag without a real tmux server.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.__tmuxScrollCalls = []
+    ipcMain.removeHandler('session:tmuxScroll')
+    ipcMain.handle('session:tmuxScroll', (_event, id, lines) => {
+      globalThis.__tmuxScrollCalls.push({ id, lines })
+      return { ok: true }
+    })
+  })
+  const originalInfo = await page.evaluate(() => window.__mouseState)
+  const tmuxState = async (on) => {
+    await app.evaluate(({ BrowserWindow }, info) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('session:state', info)
+    }, { ...originalInfo, tmuxMouse: on })
+    await page.waitForFunction((on) => window.__mouseState.tmuxMouse === on, on)
+    await sleep(100)
+  }
+  send('\x1b[?1003;1006l\x1b[?1049h')
+  await sleep(150)
+  await tmuxState(false)
+  received = ''
+  await move()
+  await page.mouse.wheel(0, 100)
+  await page.mouse.wheel(0, -100)
+  await sleep(150)
+  assert.equal(received, '', 'tmux mouse off suppresses wheel arrow keys in both directions')
+  const scrollCalls = await app.evaluate(() => globalThis.__tmuxScrollCalls)
+  assert.ok(scrollCalls.some((call) => call.id === id && call.lines > 0), 'wheel down requests tmux history scrolling')
+  assert.ok(scrollCalls.some((call) => call.id === id && call.lines < 0), 'wheel up requests tmux history scrolling')
+  await page.locator('.pane .xterm-helper-textarea').focus()
+  await page.keyboard.press('ArrowUp')
+  await waitFor(() => received.length > 0, 'physical arrow key')
+  assert.match(received, /\x1b(?:\[|O)A/, 'physical arrow keys still reach the shell')
+
+  await tmuxState(true)
+  send('\x1b[?1000;1006h')
+  await sleep(150)
+  received = ''
+  await page.mouse.wheel(0, 100)
+  await sleep(150)
+  assert.match(received, /\x1b\[<65;/, 'tmux mouse on keeps wheel mouse reporting')
+  assert.equal(await app.evaluate(() => globalThis.__tmuxScrollCalls.length), scrollCalls.length, 'mouse on uses mouse protocol instead of command scrolling')
+  await tmuxState(false)
+  send('\x1b[?1000;1006l\x1b[?1049l')
+  await sleep(150)
+
   // Enable again, then turn the per-server setting off while still connected.
   send('\x1b[?1003;1006h')
   await sleep(150)
@@ -122,7 +168,7 @@ try {
   await waitFor(() => received.includes('typed'), 'ordinary keyboard input')
   assert.equal(received, 'typed\r')
   assert.deepEqual(errors, [])
-  console.log('PASS: mouse reporting, reconnect reset, live per-server disable, split mode requests and keyboard input')
+  console.log('PASS: mouse reporting, reconnect reset, live per-server disable, split mode requests, tmux wheel toggles and keyboard input')
 } finally {
   if (app) { await app.evaluate(({ app }) => app.exit(0)).catch(() => {}); await app.close().catch(() => {}) }
   for (const socket of sockets) socket.destroy()

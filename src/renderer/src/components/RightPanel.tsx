@@ -7,6 +7,7 @@ import type { SftpEntry, Snippet } from '@shared/types'
 import { sendSnippet, focusSession } from '../terms'
 import { modKey } from '../platform'
 import { ManualPanel } from './ManualPanel'
+import { transferSummary, formatTransferSpeed, formatRemainingTime } from '@shared/transfer-summary'
 
 export function RightPanel(): JSX.Element | null {
   const panel = useApp((s) => s.rightPanel)
@@ -47,6 +48,26 @@ function iconFor(e: SftpEntry): JSX.Element {
 }
 
 const pathCache = new Map<string, string>()
+
+function TransferSummary({ sessionId }: { sessionId: string }): JSX.Element | null {
+  const transfers = useApp((s) => s.transfers)
+  const [now, setNow] = useState(Date.now())
+  const summary = transferSummary(Object.values(transfers).filter((t) => t.sessionId === sessionId), Math.max(now, Date.now()))
+  const active = summary?.active ?? false
+  useEffect(() => {
+    if (!active) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [active])
+  if (!summary) return null
+  return <div className="sftp-transfer-summary" role="status">
+    <span>전송 <b>{summary.done}/{summary.total}</b></span>
+    <span>{formatTransferSpeed(summary.speed)}</span>
+    <span>잔여시간 : {formatRemainingTime(summary.seconds)}</span>
+    {summary.failed > 0 && <span className="sftp-transfer-error">실패 {summary.failed}</span>}
+    {summary.canceled > 0 && <span>취소 {summary.canceled}</span>}
+  </div>
+}
 
 function SftpPanel(): JSX.Element {
   const session = useApp((s) => s.focusedSession())
@@ -166,6 +187,7 @@ function SftpPanel(): JSX.Element {
         <button className="ibtn sm" title="파일 업로드" onClick={async () => { try { await api.sftp.uploadPick(sid, path); load(path) } catch (e) { st().toast('error', (e as Error).message) } }}><Upload size={14} /></button>
         <button className="ibtn sm" title="터미널에서 이 폴더로 cd" onClick={() => { api.write(sid, `cd '${path.replace(/'/g, `'\\''`)}'\r`); focusSession(sid) }}><TerminalSquare size={14} /></button>
       </div>
+      <TransferSummary sessionId={sid} />
       <div
         className="sftp-list"
         ref={listRef}
@@ -203,7 +225,11 @@ function SftpPanel(): JSX.Element {
       {trList.length > 0 && (
         <div className="transfers">
           <div className="sec-title" style={{ padding: '8px 10px 2px' }}>전송<span style={{ flex: 1 }} />
-            <button className="link" onClick={() => useApp.setState((s) => ({ transfers: Object.fromEntries(Object.entries(s.transfers).filter(([, t]) => t.state === 'running' || t.state === 'queued')) }))}>지우기</button>
+            <button className="link" onClick={() => useApp.setState((s) => {
+              const active = Object.values(s.transfers).filter((t) => t.state === 'running' || t.state === 'queued')
+              const batches = new Set(active.map((t) => t.batchId).filter(Boolean))
+              return { transfers: Object.fromEntries(Object.entries(s.transfers).filter(([, t]) => active.includes(t) || (t.batchId && batches.has(t.batchId)))) }
+            })}>지우기</button>
           </div>
           {trList.map((t) => {
             const pct = t.total ? Math.round((t.bytes / t.total) * 100) : t.state === 'done' ? 100 : 0

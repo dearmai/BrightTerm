@@ -183,6 +183,7 @@ function registerIpc(): void {
     return parseServerEnv(await remoteExec(client, SERVER_ENV_SCRIPT))
   })
   handle('session:tmuxMouse',(id: string, on: boolean) => sessions.get(id)?.setTmuxMouse(on))
+  handle('session:tmuxScroll', (id: string, lines: number) => sessions.get(id)?.scrollTmux(lines))
   ipcMain.on('session:write', (_e, id: string, data: string) => sessions.get(id)?.write(data))
   ipcMain.on('session:resize', (_e, id: string, cols: number, rows: number) => sessions.get(id)?.setSize(cols, rows))
   ipcMain.on('ui:respond', (_e, reqId: string, value: unknown) => respond(reqId, value))

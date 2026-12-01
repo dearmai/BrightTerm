@@ -580,6 +580,9 @@ export interface SftpEntry {
 }
 
 export interface Transfer {
+  batchId?: string
+  startedAt?: number
+  updatedAt?: number
   id: string
   sessionId: string
   name: string

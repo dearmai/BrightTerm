@@ -166,6 +166,7 @@ function enqueue<T>(sessionId: string, job: () => Promise<T>): Promise<T> {
 }
 
 function update(t: Transfer): void {
+  t.updatedAt = Date.now()
   send('transfer:update', { ...t })
 }
 
@@ -181,36 +182,60 @@ function progress(t: Transfer): Progress {
 
 async function putFile(s: RemoteFs, t: Transfer, local: string, remote: string): Promise<void> {
   t.state = 'running'
+  t.startedAt = Date.now()
   update(t)
   await s.put(local, remote, progress(t))
 }
 
 async function getFile(s: RemoteFs, t: Transfer, remote: string, local: string): Promise<void> {
   t.state = 'running'
+  t.startedAt = Date.now()
   update(t)
   await s.get(remote, local, progress(t))
 }
 
-async function uploadPath(s: RemoteFs, sessionId: string, local: string, remoteDir: string): Promise<string> {
-  const st = await fs.stat(local)
-  const remote = posix.join(remoteDir, basename(local))
+/** Enumerate all files before starting so counts and remaining bytes include subdirectories. */
+async function planPath(s: RemoteFs, sessionId: string, source: string, targetDir: string, direction: 'up' | 'down', batchId: string, files: Transfer[]): Promise<string> {
+  const up = direction === 'up'
+  const st = up ? await fs.stat(source) : await s.stat(source)
+  const name = up ? basename(source) : posix.basename(source)
+  const target = up ? posix.join(targetDir, name) : join(targetDir, name)
   if (st.isDirectory()) {
-    await s.mkdir(remote).catch(() => {})
-    for (const f of await fs.readdir(local)) await uploadPath(s, sessionId, join(local, f), remote)
-    return remote
+    if (up) await s.mkdir(target).catch(() => {})
+    else await fs.mkdir(target, { recursive: true })
+    const names = up ? await fs.readdir(source) : (await s.readdir(source)).map((i) => i.filename).filter((n) => n !== '.' && n !== '..')
+    for (const child of names) await planPath(s, sessionId, up ? join(source, child) : posix.join(source, child), target, direction, batchId, files)
+  } else {
+    files.push({ id: randomUUID(), batchId, sessionId, name, direction, bytes: 0, total: st.size ?? 0, state: 'queued', remotePath: up ? target : source, localPath: up ? source : target })
   }
-  const t: Transfer = { id: randomUUID(), sessionId, name: basename(local), direction: 'up', bytes: 0, total: st.size, state: 'queued', remotePath: remote, localPath: local }
-  update(t)
-  try {
-    await putFile(s, t, local, remote)
-    t.state = 'done'
-    t.bytes = t.total
-  } catch (e) {
-    t.state = 'error'
-    t.error = (e as Error).message
+  return target
+}
+
+async function runFiles(s: RemoteFs, files: Transfer[]): Promise<void> {
+  for (const t of files) update(t)
+  for (let i = 0; i < files.length; i++) {
+    const t = files[i]
+    try {
+      if (t.direction === 'up') await putFile(s, t, t.localPath!, t.remotePath)
+      else await getFile(s, t, t.remotePath, t.localPath!)
+      t.state = 'done'
+      t.bytes = t.total
+    } catch (e) {
+      t.state = 'error'
+      t.error = (e as Error).message
+    }
+    update(t)
+    if (t.state === 'error' && t.direction === 'up') {
+      for (const pending of files.slice(i + 1)) { pending.state = 'canceled'; update(pending) }
+      throw new Error(t.error)
+    }
   }
-  update(t)
-  if (t.state === 'error') throw new Error(t.error)
+}
+
+async function uploadPath(s: RemoteFs, sessionId: string, local: string, remoteDir: string): Promise<string> {
+  const files: Transfer[] = []
+  const remote = await planPath(s, sessionId, local, remoteDir, 'up', randomUUID(), files)
+  await runFiles(s, files)
   return remote
 }
 
@@ -218,38 +243,22 @@ export function upload(sessionId: string, localPaths: string[], remoteDir: strin
   return enqueue(sessionId, async () => {
     const s = await sftpOf(sessionId)
     const dir = await expand(sessionId, remoteDir)
+    const files: Transfer[] = []
+    const batchId = randomUUID()
     const out: string[] = []
-    for (const l of localPaths) out.push(await uploadPath(s, sessionId, l, dir))
+    for (const local of localPaths) out.push(await planPath(s, sessionId, local, dir, 'up', batchId, files))
+    await runFiles(s, files)
     return out
   })
-}
-
-async function downloadPath(s: RemoteFs, sessionId: string, remote: string, localDir: string): Promise<void> {
-  const st = await s.stat(remote)
-  const local = join(localDir, posix.basename(remote))
-  if (st.isDirectory()) {
-    await fs.mkdir(local, { recursive: true })
-    const items = await s.readdir(remote)
-    for (const i of items) if (i.filename !== '.' && i.filename !== '..') await downloadPath(s, sessionId, posix.join(remote, i.filename), local)
-    return
-  }
-  const t: Transfer = { id: randomUUID(), sessionId, name: posix.basename(remote), direction: 'down', bytes: 0, total: st.size ?? 0, state: 'queued', remotePath: remote, localPath: local }
-  update(t)
-  try {
-    await getFile(s, t, remote, local)
-    t.state = 'done'
-    t.bytes = t.total
-  } catch (e) {
-    t.state = 'error'
-    t.error = (e as Error).message
-  }
-  update(t)
 }
 
 export function download(sessionId: string, remotePaths: string[], localDir: string): Promise<void> {
   return enqueue(sessionId, async () => {
     const s = await sftpOf(sessionId)
-    for (const r of remotePaths) await downloadPath(s, sessionId, r, localDir)
+    const files: Transfer[] = []
+    const batchId = randomUUID()
+    for (const remote of remotePaths) await planPath(s, sessionId, remote, localDir, 'down', batchId, files)
+    await runFiles(s, files)
   })
 }
 

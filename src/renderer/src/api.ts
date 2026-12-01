@@ -78,7 +78,8 @@ export const api = {
     close: (id: string, killTmux?: boolean) => bt.call<void>('session:close', id, killTmux),
     reconnect: (id: string) => bt.call<void>('session:reconnect', id),
     connectLog: (id: string) => bt.call<string>('session:connectLog', id),
-    tmuxMouse: (id: string, on: boolean) => bt.call<void>('session:tmuxMouse', id, on)
+    tmuxMouse: (id: string, on: boolean) => bt.call<void>('session:tmuxMouse', id, on),
+    tmuxScroll: (id: string, lines: number) => bt.call<void>('session:tmuxScroll', id, lines)
   },
   launch: {
     take: () => bt.call<LaunchItem[]>('launch:take')

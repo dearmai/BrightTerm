@@ -18,7 +18,7 @@ import { typeStartup } from './startup'
 import { isShellPrompt, isTerminalReport, nextAltScreen, shouldSendIdleCommand } from './idleGuard'
 import { TMOUT_READ_COMMAND, readTmoutResult, describeTmout } from './idleTmout'
 import { ConnectLog } from './connectLog'
-import { persistSupported, startupPlan, tmuxMouse, tmuxMouseScript, tmuxName } from './persist'
+import { persistSupported, startupPlan, tmuxMouse, tmuxMouseScript, tmuxScrollScript, tmuxName } from './persist'
 import { send } from './ui'
 import { store, dataDir } from './store'
 import { SessionLogWriter } from './sessionLog'
@@ -541,6 +541,14 @@ export class Session {
 
   sshTransport(): SshTransport | null {
     return this.transport instanceof SshTransport ? this.transport : null
+  }
+
+  /** 마우스 모드를 끈 세션에서 휠을 키 입력 대신 기록 스크롤로 처리한다. */
+  async scrollTmux(lines: number): Promise<void> {
+    if (this.info.tmuxMouse !== false || this.info.state !== 'connected') return
+    const ssh = this.sshTransport()
+    if (ssh?.client && ssh.tmuxSession) await execSh(ssh.client, tmuxScrollScript(ssh.tmuxSession, lines))
+    else if (this.transport instanceof LocalTransport) await execLocalSh(tmuxScrollScript(tmuxName(this.host), lines))
   }
 
   /** 붙어 있는 tmux 세션의 마우스 모드를 바꾼다. 재접속 때도 바꾼 값으로 붙는다 */
