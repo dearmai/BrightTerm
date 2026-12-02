@@ -130,7 +130,6 @@ export function TitleBar(): JSX.Element {
               }}
               title={info.title}
             >
-              {info.color && <span className="tab-color" style={{ background: info.color }} />}
               <span className={`dot ${info.activity && t.id !== activeTab ? 'activity' : info.state}`} />
               <span className="tab-title">{info.title}</span>
               {t.broadcast && <Radio size={12} color="var(--warn)" />}

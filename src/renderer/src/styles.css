@@ -97,7 +97,7 @@ input, textarea, select, button { font: inherit; color: inherit; }
 .tab:hover { background: var(--bg-hover); color: var(--text); }
 .tab.active { background: var(--bg-2); color: var(--text); border-color: var(--border); }
 .tab.active::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--bg-2); }
-.tab .tab-color { position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 8px 8px 0 0; }
+.tab.active::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; border-radius: 8px 8px 0 0; background: var(--accent); pointer-events: none; }
 .tab .tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .tab .tab-count { font-size: 11px; color: var(--text-3); background: var(--bg-3); padding: 0 5px; border-radius: 8px; }
 .tab .tab-close { opacity: 0; border-radius: 5px; width: 20px; height: 20px; display: grid; place-items: center; }
