@@ -66,7 +66,12 @@ public class TerminalService extends Service {
             history.write(bytes, 0, bytes.length);
         }
         synchronized String replay() { return Base64.encodeToString(history.toByteArray(), Base64.NO_WRAP); }
-        void close() { closed = true; writes.shutdownNow(); if (shell != null) shell.disconnect(); if (session != null) session.disconnect(); }
+        /** 이 연결이 연 SSH 세션 — 점프 호스트들과 목적지(마지막). 닫을 때 역순으로 */
+        final List<Session> chain = new CopyOnWriteArrayList<>();
+        void close() {
+            closed = true; writes.shutdownNow(); if (shell != null) shell.disconnect(); if (session != null) session.disconnect();
+            Routes.close(chain); chain.clear();
+        }
     }
     @Override public void onCreate() {
         super.onCreate();
@@ -171,6 +176,50 @@ public class TerminalService extends Service {
             });
         }
     }
+    private static String name(JSONObject p) { String n = p.optString("name"); return n.isEmpty() ? p.optString("host") : n; }
+    /** 점프 호스트 프로필 — 서버 안에 적은 베스천(jump) 또는 저장된 서버(jumpHostId). 없으면 null.
+     *  프록시는 이 기기에서 나가는 첫 연결에 쓴다: 점프 호스트에 프록시가 없으면 이 서버의 것을 물려준다 (ssh.ts openRoute) */
+    JSONObject jumpOf(JSONObject profile) throws Exception {
+        JSONObject inline = profile.optJSONObject("jump"), jump;
+        if (inline != null && !inline.optString("host").trim().isEmpty()) {
+            jump = new JSONObject(inline.toString()).put("id", profile.optString("id") + ":jump")
+                .put("name", name(profile) + " 베스천 (" + inline.getString("host") + ")");
+        } else {
+            String id = profile.optString("jumpHostId");
+            if (id.isEmpty()) return null;
+            Vault vault = ((BrightTermApp)getApplication()).vault;
+            if (vault == null) throw new IllegalStateException("저장소를 열 수 없습니다");
+            try { jump = new JSONObject(vault.find(id).toString()); }
+            catch (IllegalArgumentException missing) { throw new IllegalArgumentException("점프 호스트가 Android 서버 목록에 없습니다 (SSH 서버만 가져옵니다)"); }
+        }
+        JSONObject proxy = Routes.proxyConfig(profile);
+        if (proxy != null && Routes.proxyConfig(jump) == null) jump.put("proxy", proxy);
+        return jump;
+    }
+    /** 접속·인증까지 마친 SSH 세션 — 점프 호스트(여러 단계)·프록시를 거친다. 거친 세션과 목적지 세션이 chain 에 쌓인다(실패해도 — 부른 쪽이 Routes.close) */
+    Session open(JSONObject profile, String name, Rdp.Log log, java.util.function.BooleanSupplier cancelled, List<Session> chain) throws Exception {
+        return open(profile, name, log, cancelled, chain, 0);
+    }
+    private Session open(JSONObject profile, String name, Rdp.Log log, java.util.function.BooleanSupplier cancelled, List<Session> chain, int depth) throws Exception {
+        if (depth > 4) throw new IllegalArgumentException("점프 호스트 체인이 너무 깁니다");
+        Proxy via = null;
+        JSONObject jump = jumpOf(profile);
+        if (jump != null) {
+            String jn = name(jump);
+            log.add("점프 호스트 " + jn + " (" + jump.optString("username") + "@" + RdpGateway.hostPort(jump.optString("host"), jump.optInt("port", 22)) + ") 경유 중...");
+            Session gateway = open(jump, jn, m -> log.add("[" + jn + "] " + m), cancelled, chain, depth + 1);
+            if (cancelled.getAsBoolean()) throw new InterruptedIOException("연결 취소");
+            via = new Routes.Forward(gateway);
+        } else if (Routes.proxyConfig(profile) != null) {
+            log.add("프록시 " + Routes.proxyLabel(profile.getJSONObject("proxy")) + " 경유 중...");
+            via = Routes.proxy(profile.getJSONObject("proxy"));
+        }
+        Session session = prepareSession(profile, name, log, cancelled);
+        if (via != null) session.setProxy(via);
+        chain.add(session);
+        session.connect(25000);
+        return session;
+    }
     /** SSH 세션 준비(연결 전) — 터미널과 원격 데스크톱 경로(점프 호스트·SSH 터널)가 같이 쓴다 */
     Session prepareSession(JSONObject profile, String name, Rdp.Log log, java.util.function.BooleanSupplier cancelled) throws Exception {
         JSch jsch = new JSch();
@@ -220,9 +269,7 @@ public class TerminalService extends Service {
         workers.execute(() -> {
             try {
                 c.log.add("접속 시작: " + profile.optString("username") + "@" + profile.optString("host") + ":" + profile.optInt("port", 22));
-                c.session = prepareSession(profile, c.name, c.log::add, () -> c.closed);
-                if (c.closed) return;
-                c.session.connect(25000);
+                c.session = open(profile, c.name, c.log::add, () -> c.closed, c.chain);
                 if (c.closed) return;
                 List<String> command;
                 if (profile.optBoolean("persist", false) && c.tmux != null) command = Tmux.startup(profile, c.tmux);

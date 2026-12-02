@@ -114,6 +114,22 @@ const rdpCredential = {
   updatedAt: 1,
   ...seal(key, Buffer.from(JSON.stringify({ username: "rdp-user", password: "rdp-desktop-secret" })), "rdp-credential"),
 };
+const bastionCredential = {
+  id: "bastion-credential",
+  name: "Bastion",
+  kind: "password",
+  username: "bastion-user",
+  updatedAt: 1,
+  ...seal(key, Buffer.from(JSON.stringify({ username: "bastion-user", password: "bastion-secret" })), "bastion-credential"),
+};
+const proxyCredential = {
+  id: "proxy-credential",
+  name: "Proxy",
+  kind: "password",
+  username: "proxy-user",
+  updatedAt: 1,
+  ...seal(key, Buffer.from(JSON.stringify({ username: "proxy-user", password: "proxy-secret" })), "proxy-credential"),
+};
 const host = (id, alias) => ({
   id,
   groupId: "folder",
@@ -143,7 +159,14 @@ const desktop = {
       persistMouse: false,
     },
     host("ssh-shared", "Shared server"),
-    { ...host("unsupported", "Jump server"), jumpHostId: "ssh-main" },
+    // 포트 포워딩은 Android 에서 아직 못 쓴다 — 미지원 안내, 데스크톱 설정은 그대로 둔다
+    { ...host("unsupported", "Forward server"), forwards: [{ type: "L", bindHost: "127.0.0.1", bindPort: 8080, host: "127.0.0.1", port: 80 }] },
+    // 서버 안에 적은 베스천과 프록시 — 비밀값은 동기화 볼트 계정에서 꺼낸다
+    {
+      ...host("inline-jump", "Behind bastion"),
+      jump: { host: "bastion.invalid", port: 2222, username: "", authType: "password", credentialId: "bastion-credential" },
+      proxy: { type: "socks5", host: "proxy.invalid", port: 1080, username: "proxy-user", credentialId: "proxy-credential" },
+    },
     // 점프 호스트 뒤의 Windows — SSH 는 Android 에서 못 쓰지만 RDP 는 점프 호스트를 거쳐 쓴다
     {
       ...host("win-rdp", "Windows server"),
@@ -163,7 +186,7 @@ const desktop = {
     version: 1,
     kdf,
     wrapped: seal(derive(password, kdf), key, "vault-key"),
-    items: [credential, rdpCredential],
+    items: [credential, rdpCredential, bastionCredential, proxyCredential],
   },
 };
 function envelope(snapshot, cipherKey = key) {
@@ -497,7 +520,15 @@ try {
     () => evaluate("profiles.some(p=>p.id==='ssh-main')"),
     "Imported profiles missing",
   );
-  assert.equal(await evaluate("profiles.length"), 4);
+  assert.equal(await evaluate("profiles.length"), 5);
+  // 서버 안 베스천·프록시: 목록에는 주소만, 기기 저장소에는 동기화 볼트에서 꺼낸 비밀값까지
+  const routed = JSON.parse(await evaluate("JSON.stringify(profiles.find(p=>p.id==='inline-jump'))"));
+  assert.equal(routed.unsupported, undefined);
+  assert.deepEqual(routed.jump, { host: "bastion.invalid", port: 2222, username: "bastion-user" });
+  assert.deepEqual(routed.proxy, { type: "socks5", host: "proxy.invalid", port: 1080, username: "proxy-user", insecure: false });
+  const stored = JSON.parse(await evaluate("Android.routeTestProfile('inline-jump')"));
+  assert.equal(stored.jump.password, "bastion-secret");
+  assert.equal(stored.proxy.password, "proxy-secret");
   // 원격 데스크톱: OS·RDP 설정·점프 호스트를 가져오고, RDP 전용 비밀번호는 목록에 싣지 않고 접속할 때 동기화 볼트에서 꺼낸다
   const win = await evaluate("JSON.stringify(profiles.find(p=>p.id==='win-rdp'))");
   assert.match(win, /"os":"windows"/);
@@ -551,6 +582,11 @@ try {
   assert.deepEqual(
     snapshot.hosts.find((h) => h.id === "unsupported"),
     desktop.hosts.find((h) => h.id === "unsupported"),
+  );
+  // Android 는 베스천·프록시를 고치지 않는다 — 데스크톱 값(계정 참조) 그대로
+  assert.deepEqual(
+    snapshot.hosts.find((h) => h.id === "inline-jump"),
+    desktop.hosts.find((h) => h.id === "inline-jump"),
   );
   const shared = snapshot.hosts.find((h) => h.id === "ssh-shared");
   assert.equal(shared.credentialId, credential.id);

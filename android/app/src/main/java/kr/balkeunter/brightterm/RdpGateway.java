@@ -95,7 +95,7 @@ final class RdpGateway {
     }
 
     /** SSH 세션의 로컬 포워딩(127.0.0.1:임의 포트 → host:port)으로 잇는다 — 점프 호스트·이 서버의 SSH 터널 */
-    static Route viaSsh(Session session, String label, String host, int port, String display) throws Exception {
+    static Route viaSsh(Session session, List<Session> chain, String label, String host, int port, String display) throws Exception {
         int local = session.setPortForwardingL("127.0.0.1", 0, host, port);
         return new Route() {
             public String label() { return label; }
@@ -105,7 +105,18 @@ final class RdpGateway {
                 s.connect(new InetSocketAddress("127.0.0.1", local), CONNECT_TIMEOUT);
                 return s;
             }
-            public void close() { try { session.delPortForwardingL("127.0.0.1", local); } catch (Exception ignored) { } session.disconnect(); }
+            public void close() { try { session.delPortForwardingL("127.0.0.1", local); } catch (Exception ignored) { } Routes.close(chain); }
+        };
+    }
+
+    /** 데스크톱에서 정한 프록시를 거친다 — 연결마다 프록시에 새로 CONNECT */
+    static Route viaProxy(JSONObject proxy, String host, int port, String display) {
+        String label = "프록시 " + Routes.proxyLabel(proxy) + " → " + display;
+        return new Route() {
+            public String label() { return label; }
+            public String target() { return display; }
+            public Socket connect() throws IOException { return Routes.proxySocket(proxy, host, port, CONNECT_TIMEOUT); }
+            public void close() { }
         };
     }
 

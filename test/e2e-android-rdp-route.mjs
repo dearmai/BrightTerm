@@ -33,7 +33,9 @@ async function evaluate(expression) {
 async function until(check, message, timeout = 30000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) { try { if (await check()) return; } catch { /* 다시 */ } await delay(250); }
-  throw new Error(message);
+  let toast = '';
+  try { toast = await evaluate(`document.getElementById('toast')?.textContent || ''`); } catch { /* */ }
+  throw new Error(toast ? `${message} (${toast})` : message);
 }
 async function attach() {
   let targets;

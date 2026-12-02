@@ -23,19 +23,51 @@ final class SyncSnapshot {
     }
     /** 동기화 볼트의 계정 비밀번호 — RDP 전용 비밀번호(rdp.credentialId)를 접속할 때만 꺼낸다 */
     static String credentialPassword(JSONObject state, String credentialId) throws Exception {
-        if (credentialId == null || credentialId.isEmpty()) return "";
+        JSONObject c = credential(state, credentialId);
+        return c == null ? "" : c.optString("password", "");
+    }
+    /** 동기화 볼트의 계정 항목(복호화) — 없으면 null */
+    private static JSONObject credential(JSONObject state, String credentialId) throws Exception {
+        if (credentialId == null || credentialId.isEmpty()) return null;
         JSONObject sync = state.optJSONObject("sync");
-        if (sync == null || !sync.has("vaultKey") || sync.optJSONObject("portable") == null) return "";
+        if (sync == null || !sync.has("vaultKey") || sync.optJSONObject("portable") == null) return null;
         byte[] key = SyncCrypto.bytes(sync.getString("vaultKey"));
         try {
             JSONArray items = sync.getJSONObject("portable").getJSONObject("vault").getJSONArray("items");
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.getJSONObject(i);
                 if (item.getString("id").equals(credentialId))
-                    return new JSONObject(new String(SyncCrypto.open(key, item, credentialId), StandardCharsets.UTF_8)).optString("password", "");
+                    return new JSONObject(new String(SyncCrypto.open(key, item, credentialId), StandardCharsets.UTF_8));
             }
-            return "";
+            return null;
         } finally { Arrays.fill(key, (byte)0); }
+    }
+    interface Credentials { JSONObject get(String id) throws Exception; }
+    private static boolean hasRoute(JSONObject h) {
+        JSONObject j = h.optJSONObject("jump"), x = h.optJSONObject("proxy");
+        return j != null && !j.optString("host").isEmpty() || x != null && !x.optString("host").isEmpty();
+    }
+    /** SSH 경로 — 서버 안에 적은 베스천(jump)과 프록시(proxy). 비밀값은 동기화 볼트 계정에서 꺼내 기기 저장소(암호화)에 둔다 */
+    private static void route(JSONObject p, JSONObject h, Credentials credentials) throws Exception {
+        JSONObject j = h.optJSONObject("jump");
+        if (j != null && !j.optString("host").isEmpty()) {
+            JSONObject jump = new JSONObject().put("host", j.getString("host")).put("port", j.optInt("port", 22) > 0 ? j.optInt("port", 22) : 22)
+                .put("username", j.optString("username", ""));
+            JSONObject c = credentials.get(j.isNull("credentialId") ? "" : j.optString("credentialId", ""));
+            if (c != null) {
+                for (String secret : SECRETS) jump.put(secret, c.optString(secret, ""));
+                if (jump.getString("username").isEmpty()) jump.put("username", c.optString("username", ""));
+            }
+            p.put("jump", jump);
+        } else p.remove("jump");
+        JSONObject x = h.optJSONObject("proxy");
+        if (x != null && !x.optString("host").isEmpty()) {
+            JSONObject proxy = new JSONObject().put("type", x.optString("type", "socks5")).put("host", x.getString("host")).put("port", x.optInt("port", 0))
+                .put("username", x.optString("username", "")).put("insecure", x.optBoolean("insecure", false));
+            JSONObject c = credentials.get(x.isNull("credentialId") ? "" : x.optString("credentialId", ""));
+            if (c != null) proxy.put("password", c.optString("password", ""));
+            p.put("proxy", proxy);
+        } else p.remove("proxy");
     }
     static JSONObject create(String password, byte[] key) throws Exception {
         JSONObject kdf = SyncCrypto.kdf(); byte[] kek = SyncCrypto.derive(password, kdf);
@@ -62,6 +94,7 @@ final class SyncSnapshot {
                 .put("persistName", h.optString("persistName", "")).put("persistMouse", h.optBoolean("persistMouse", true));
             terminal(p, h);
             remote(p, h);
+            route(p, h, id -> id == null || id.isEmpty() ? null : credentials.get(id));
             if (credential != null) {
                 for (String secret : SECRETS) p.put(secret, credential.optString(secret, ""));
                 if (p.getString("username").isEmpty()) p.put("username", credential.optString("username", ""));
@@ -128,8 +161,12 @@ final class SyncSnapshot {
         SyncCrypto.validateSnapshot(snapshot); return snapshot;
     }
     private static String unsupported(JSONObject h) throws Exception {
-        return !h.isNull("jumpHostId") || !h.isNull("jump") || !h.isNull("proxy") || h.getJSONArray("forwards").length() > 0
-            ? "이 서버의 점프 호스트·프록시·포워딩 설정은 Android에서 아직 지원하지 않습니다. 데스크톱 설정은 동기화에 보존됩니다." : "";
+        if (h.optJSONArray("forwards") != null && h.getJSONArray("forwards").length() > 0)
+            return "이 서버의 포트 포워딩 설정은 Android에서 아직 지원하지 않습니다. 데스크톱 설정은 동기화에 보존됩니다.";
+        JSONObject x = h.optJSONObject("proxy");
+        if (x != null && !x.optString("host").isEmpty() && "https".equals(x.optString("type")) && x.optBoolean("insecure", false))
+            return "인증서 확인을 건너뛰는 HTTPS 프록시는 Android에서 지원하지 않습니다. 데스크톱 설정은 동기화에 보존됩니다.";
+        return "";
     }
     static void upgrade(Vault vault) throws Exception {
         synchronized (vault) {
@@ -137,15 +174,16 @@ final class SyncSnapshot {
             JSONArray profiles = state.getJSONArray("profiles"); String oldHash = SyncCrypto.digest(profiles);
             JSONObject portable = sync == null ? null : sync.optJSONObject("portable");
             Map<String, JSONObject> hosts = portable == null ? new HashMap<>() : indexed(portable.getJSONArray("hosts"));
-            boolean changed = upgradeProfiles(profiles, hosts);
-            if (sync != null && sync.optJSONArray("projection") != null) changed |= upgradeProfiles(sync.getJSONArray("projection"), hosts);
+            Credentials credentials = id -> credential(state, id);
+            boolean changed = upgradeProfiles(profiles, hosts, credentials);
+            if (sync != null && sync.optJSONArray("projection") != null) changed |= upgradeProfiles(sync.getJSONArray("projection"), hosts, credentials);
             if (changed) {
                 if (sync != null && oldHash.equals(sync.optString("localDigest"))) sync.put("localDigest", SyncCrypto.digest(profiles));
                 vault.writeState(state);
             }
         }
     }
-    private static boolean upgradeProfiles(JSONArray profiles, Map<String, JSONObject> hosts) throws Exception {
+    private static boolean upgradeProfiles(JSONArray profiles, Map<String, JSONObject> hosts, Credentials credentials) throws Exception {
         String before = profiles.toString();
         for (int i = 0; i < profiles.length(); i++) {
             JSONObject p = profiles.getJSONObject(i), h = hosts.get(p.getString("id"));
@@ -154,6 +192,8 @@ final class SyncSnapshot {
             if (!p.has("persistMouse")) p.put("persistMouse", h == null || h.optBoolean("persistMouse", true));
             if (!p.has("encoding") && h != null) terminal(p, h);
             if (!p.has("directSsh") && h != null) remote(p, h);
+            // 경로 지원 전에 가져온 서버 — 베스천·프록시를 채운다(비밀값은 동기화 볼트에서)
+            if (h != null && hasRoute(h) && !p.has("jump") && !p.has("proxy")) route(p, h, credentials);
             if (h != null) { String reason = unsupported(h); if (reason.isEmpty()) p.remove("unsupported"); else p.put("unsupported", reason); }
         }
         return !before.equals(profiles.toString());

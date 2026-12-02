@@ -33,6 +33,8 @@ final class Vault {
         }
         key = (SecretKey) store.getKey(alias, null);
     }
+    /** 데스크톱에서 정한 SSH 경로 — 서버 안에 적은 베스천·프록시(비밀값 포함) */
+    static final String[] ROUTE = {"jump", "proxy"};
     Runnable onChange = () -> {};
     synchronized JSONObject readState() throws Exception {
         if (!file.getBaseFile().exists()) return new JSONObject().put("profiles", new JSONArray());
@@ -71,6 +73,10 @@ final class Vault {
             p.put("hasKey", !p.optString("privateKey").isEmpty());
             p.put("hasRdpPassword", !p.optString("rdpPassword").isEmpty());
             p.remove("password"); p.remove("privateKey"); p.remove("passphrase"); p.remove("rdpPassword");
+            // 경로(베스천·프록시)는 주소만 화면에 — 비밀값은 접속할 때 서비스가 저장본에서 읽는다
+            JSONObject jump = p.optJSONObject("jump"), proxy = p.optJSONObject("proxy");
+            if (jump != null) { jump.remove("password"); jump.remove("privateKey"); jump.remove("passphrase"); }
+            if (proxy != null) proxy.remove("password");
         }
         return profiles;
     }
@@ -82,6 +88,8 @@ final class Vault {
                 for (String secret : new String[]{"password", "privateKey", "passphrase", "rdpPassword"})
                     if (profile.optString(secret).isEmpty()) profile.put(secret, old.optString(secret));
                 for (String field : new String[]{"persist", "persistName", "persistMouse", "termType", "encoding", "keys", "terminalPreset", "os", "rdp", "jumpHostId", "directSsh"}) if (!profile.has(field) && old.has(field)) profile.put(field, old.get(field));
+                // 베스천·프록시는 동기화로만 바뀐다 — 화면 사본(비밀값 없음)이 저장본을 덮지 않게
+                for (String field : ROUTE) { if (old.has(field)) profile.put(field, old.get(field)); else profile.remove(field); }
                 if (old.has("unsupported")) profile.put("unsupported", old.get("unsupported"));
                 profiles.put(i, profile); write(profiles); return;
             }

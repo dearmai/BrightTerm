@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import com.jcraft.jsch.Session;
 import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -55,27 +57,35 @@ final class RdpSessions {
 
     private static String name(JSONObject p) { String n = p.optString("name"); return n.isEmpty() ? p.optString("host") : n; }
 
-    /** jump: 점프 호스트 프로필(없으면 null) */
-    RdpGateway.Route route(JSONObject profile, JSONObject jump, Rdp.Log log) throws Exception {
+    /** 경로 — 이 서버의 SSH 터널(route=ssh) / 데스크톱에서 정한 점프 호스트(여러 단계)·프록시 / 직접. 데스크톱 rdp/route.ts openRdpRoute */
+    RdpGateway.Route route(JSONObject profile, Rdp.Log log) throws Exception {
         JSONObject o = options(profile);
         String host = profile.getString("host").trim();
         int port = o.optInt("port", 3389);
         String target = RdpGateway.hostPort(host, port);
-        if ("ssh".equals(o.optString("route"))) {
-            if (!profile.optBoolean("directSsh", true)) throw new IllegalArgumentException("이 서버의 SSH 는 점프 호스트·프록시를 거쳐야 해서 Android 에서 SSH 터널을 쓸 수 없습니다");
-            Session s = service.prepareSession(profile, name(profile), log, () -> false);
-            s.connect(25000);
-            try { return RdpGateway.viaSsh(s, "SSH 터널 (" + name(profile) + ") → 127.0.0.1:" + port, "127.0.0.1", port, target); }
-            catch (Exception e) { s.disconnect(); throw e; }
-        }
-        if (jump != null) {
-            if (!jump.optBoolean("directSsh", true)) throw new IllegalArgumentException("점프 호스트(" + name(jump) + ")가 다시 점프 호스트를 거칩니다 — Android 는 한 단계만 지원합니다");
-            Session s = service.prepareSession(jump, name(jump), log, () -> false);
-            s.connect(25000);
-            try { return RdpGateway.viaSsh(s, "점프 호스트 " + name(jump) + " → " + target, host, port, target); }
-            catch (Exception e) { s.disconnect(); throw e; }
-        }
+        List<Session> chain = new ArrayList<>();
+        try {
+            if ("ssh".equals(o.optString("route"))) {
+                Session s = service.open(profile, name(profile), log, () -> false, chain);
+                return RdpGateway.viaSsh(s, chain, "SSH 터널 (" + name(profile) + ") → 127.0.0.1:" + port, "127.0.0.1", port, target);
+            }
+            JSONObject jump = service.jumpOf(profile);
+            if (jump != null) {
+                Session s = service.open(jump, name(jump), log, () -> false, chain);
+                return RdpGateway.viaSsh(s, chain, "점프 호스트 " + name(jump) + " → " + target, host, port, target);
+            }
+        } catch (Exception e) { Routes.close(chain); throw e; }
+        JSONObject proxy = Routes.proxyConfig(profile);
+        if (proxy != null) return RdpGateway.viaProxy(proxy, host, port, target);
         return RdpGateway.direct(host, port);
+    }
+
+    /** 확인 결과에 보일 경로 이름 */
+    static String routeName(JSONObject profile) throws Exception {
+        if ("ssh".equals(options(profile).optString("route"))) return "SSH 터널";
+        JSONObject inline = profile.optJSONObject("jump");
+        if (inline != null && !inline.optString("host").trim().isEmpty() || !profile.optString("jumpHostId").isEmpty()) return "점프 호스트";
+        return Routes.proxyConfig(profile) != null ? "프록시" : "직접";
     }
 
     private static String cookieUser(JSONObject profile, JSONObject o) {
@@ -83,12 +93,12 @@ final class RdpSessions {
         return u.isEmpty() ? profile.optString("username", "") : u;
     }
 
-    JSONObject check(JSONObject profile, JSONObject jump) throws Exception {
+    JSONObject check(JSONObject profile) throws Exception {
         RdpGateway.Route route;
-        try { route = route(profile, jump, m -> { }); }
+        try { route = route(profile, m -> { }); }
         catch (Exception e) {
             String[] d = RdpGateway.describe(e);
-            return new JSONObject().put("state", d[0]).put("message", d[1]).put("route", jump != null ? "점프 호스트 " + name(jump) : "SSH 터널").put("checkedAt", System.currentTimeMillis());
+            return new JSONObject().put("state", d[0]).put("message", d[1]).put("route", routeName(profile)).put("checkedAt", System.currentTimeMillis());
         }
         try { return RdpGateway.check(route, cookieUser(profile, options(profile)), profile.optString("host")); }
         finally { route.close(); }
@@ -105,11 +115,11 @@ final class RdpSessions {
     /**
      * 연결 준비 — 성공하면 토큰. creds: username·password·domain. current: 접속마다 최신 프로필을 읽는다
      */
-    String open(String ticket, JSONObject profile, JSONObject jump, JSONObject creds, Trust trust, Events events, java.util.function.Supplier<JSONObject> current, boolean light) throws Exception {
+    String open(String ticket, JSONObject profile, JSONObject creds, Trust trust, Events events, java.util.function.Supplier<JSONObject> current, boolean light) throws Exception {
         if (!opening.contains(ticket)) throw new IllegalStateException("원격 데스크톱 연결이 취소되었습니다");
         JSONObject o = options(profile);
         String id = profile.getString("id");
-        RdpGateway.Route route = route(profile, jump, m -> { });
+        RdpGateway.Route route = route(profile, m -> { });
         boolean handed = false;
         try {
             JSONObject check = RdpGateway.check(route, cookieUser(profile, o), profile.optString("host"));

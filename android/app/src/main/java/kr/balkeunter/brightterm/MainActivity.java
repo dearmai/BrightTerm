@@ -223,16 +223,11 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
                 for (String secret : new String[]{"password", "privateKey", "passphrase", "rdpPassword"})
                     if (p.optString(secret).isEmpty() && !saved.optString(secret).isEmpty()) p.put(secret, saved.getString(secret));
                 for (String field : new String[]{"jumpHostId", "directSsh"}) if (!p.has(field) && saved.has(field)) p.put(field, saved.get(field));
+                for (String field : Vault.ROUTE) { if (saved.has(field)) p.put(field, saved.get(field)); else p.remove(field); }
             } catch (IllegalArgumentException notSaved) { }
         }
         if (p.optString("host").trim().isEmpty()) throw new IllegalArgumentException("서버 주소를 먼저 입력하세요");
         return p;
-    }
-    private JSONObject rdpJump(JSONObject p) throws Exception {
-        String jump = p.optString("jumpHostId");
-        if (jump.isEmpty() || "ssh".equals(RdpSessions.options(p).optString("route"))) return null;
-        try { return vault.find(jump); }
-        catch (IllegalArgumentException missing) { throw new IllegalArgumentException("점프 호스트가 Android 서버 목록에 없습니다 (SSH 서버만 가져옵니다)"); }
     }
     /** RDP 계정 — 서버 계정과 같게 / RDP 전용(Android 에서 넣은 값 또는 동기화 볼트) / 매번 묻기 */
     private JSONObject rdpCredentials(JSONObject p) throws Exception {
@@ -262,7 +257,7 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
                 try {
                     TerminalService s = service; if (s == null) throw new IllegalStateException("연결 서비스 준비 중입니다");
                     JSONObject p = rdpProfile(new JSONObject(json));
-                    reply("rdp-check", requestId, s.rdp().check(p, rdpJump(p)));
+                    reply("rdp-check", requestId, s.rdp().check(p));
                 } catch (Exception error) { reply("rdp-check", requestId, failure(error)); }
             });
         }
@@ -280,7 +275,7 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
                             prepareConnection();
                             remote.execute(() -> {
                                 try {
-                                    String token = sessions.open(ticket, p, rdpJump(p), rdpCredentials(p), MainActivity.this::trustCertificate,
+                                    String token = sessions.open(ticket, p, rdpCredentials(p), MainActivity.this::trustCertificate,
                                         (t, m) -> event(eventOf("rdp-log", t, m)),
                                         () -> { try { return vault.find(id); } catch (Exception e) { return null; } }, lightTheme);
                                     reply("rdp-open", requestId, new JSONObject().put("token", token).put("title", p.optString("name", p.optString("host"))));
@@ -351,6 +346,15 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
             if (!BuildConfig.DEBUG) return "{}";
             try { return rdpCredentials(vault.find(id)).toString(); } catch (Exception error) { return failure(error).toString(); }
         }
+        /** 디버그 빌드 테스트용 — 동기화로 가져온 SSH 경로(베스천·프록시, 비밀값 포함) */
+        @JavascriptInterface public String routeTestProfile(String id) {
+            if (!BuildConfig.DEBUG) return "{}";
+            try {
+                JSONObject p = vault.find(id), r = new JSONObject();
+                for (String field : Vault.ROUTE) if (p.has(field)) r.put(field, p.get(field));
+                return r.toString();
+            } catch (Exception error) { return failure(error).toString(); }
+        }
         @JavascriptInterface public void ready() { runOnUiThread(() -> { ready = true; if (service != null) service.rdp().closeAll(); profiles(); gitSync.attach(MainActivity.this); if (resumed) gitSync.foreground(true); if (service != null) service.attach(MainActivity.this); }); }
         // App settings stay on this device; Git sync carries only servers and the vault, as on the desktop.
         @JavascriptInterface public String settings() { return getSharedPreferences("app-settings", MODE_PRIVATE).getString("json", "{}"); }
@@ -382,6 +386,7 @@ public class MainActivity extends androidx.activity.ComponentActivity implements
                         for (java.util.Iterator<String> keys = request.keys(); keys.hasNext();) {
                             String key = keys.next();
                             if ((key.equals("password") || key.equals("privateKey") || key.equals("passphrase")) && request.optString(key).isEmpty()) continue;
+                            if (key.equals("jump") || key.equals("proxy")) continue;
                             profile.put(key, request.get(key));
                         }
                     } else profile = request;

@@ -44,7 +44,7 @@
     b.setAttribute("aria-label", `${p.name || p.host} 원격 데스크톱 연결`);
     b.onclick = () => window.openRdp(p);
     const row = [b];
-    // 기본 연결이 RDP 면 터미널 버튼을 따로 둔다 (점프 호스트 경유 서버는 터미널을 쓸 수 없다)
+    // 기본 연결이 RDP 면 터미널 버튼을 따로 둔다 (포트 포워딩 등 미지원 서버는 터미널을 쓸 수 없다)
     if (p.rdp?.primary && !p.unsupported) {
       const t = document.createElement("button");
       t.className = "edit";
@@ -143,11 +143,17 @@
     $("save-rdp").hidden = !windows;
     $("rdp-password-row").hidden = f.rdpAuth.value !== "own";
     const p = editing ? profiles.find((x) => x.id === editing) : null;
-    const jump = p?.jumpHostId ? profiles.find((x) => x.id === p.jumpHostId) : null;
-    f.rdpRoute.options[0].textContent = jump ? `점프 호스트 경유 (${jump.name || jump.host})` : p?.jumpHostId ? "점프 호스트 경유 (Android 에 없는 서버)" : "직접";
+    const saved = p?.jumpHostId ? profiles.find((x) => x.id === p.jumpHostId) : null;
+    const inline = p?.jump?.host ? p.jump : null;
+    const proxy = p?.proxy?.host ? p.proxy : null;
+    f.rdpRoute.options[0].textContent = inline ? `점프 호스트 경유 (${inline.host})`
+      : saved ? `점프 호스트 경유 (${saved.name || saved.host})`
+      : p?.jumpHostId ? "점프 호스트 경유 (Android 에 없는 서버)"
+      : proxy ? `프록시 경유 (${proxy.type.toUpperCase()} ${proxy.host})` : "직접";
     $("rdp-route-hint").textContent = f.rdpRoute.value === "ssh"
       ? "이 서버에 SSH 로 접속해 127.0.0.1:RDP포트 로 터널을 엽니다 — 3389 가 막혀 있고 SSH 만 열려 있을 때"
-      : jump ? "데스크톱에서 정한 점프 호스트를 거쳐 갑니다" : "이 기기에서 바로 연결합니다";
+      : inline || saved ? "데스크톱에서 정한 점프 호스트를 거쳐 갑니다"
+      : proxy ? "데스크톱에서 정한 프록시를 거쳐 갑니다" : "이 기기에서 바로 연결합니다";
   }
 
   window.rdpFill = (p) => {
