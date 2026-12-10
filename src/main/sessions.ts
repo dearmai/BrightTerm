@@ -356,12 +356,28 @@ export class Session {
   /** 서버가 SFTP 서브시스템을 여는지 백그라운드로 확인 — 연 채널은 파일 패널이 그대로 쓴다.
    *  안 되면 명령 채널(exec)을 확인해, 되면 셸 명령으로 파일을 다룬다 */
   private async checkSftp(t: SshTransport): Promise<void> {
-    this.info = { ...this.info, sftp: 'checking', canSftp: true }
+    this.info = { ...this.info, sftp: 'checking', sftpError: undefined, canSftp: true }
     send('session:state', this.info)
-    const ok = await withTimeout(t.sftp().then(() => true, () => false), false)
-    const shell = !ok && (await withTimeout(t.exec('echo BT_OK').then((out) => out.includes('BT_OK'), () => false), false))
+    // 실패 이유를 남긴다 — 즉시 거부(MaxSessions·ForceCommand 등)와 시간 초과(셸 시작 파일이 멈춤 등)는 원인이 다르다
+    const sec = SFTP_CHECK_MS / 1000
+    const reason = (e: unknown): string => (e as Error)?.message || String(e)
+    const started = Date.now()
+    const sftpErr = await withTimeout(t.sftp().then(() => null, reason), `${sec}초 안에 응답 없음`)
+    const ok = sftpErr === null
+    let execErr: string | null = null
+    if (!ok) {
+      execErr = await withTimeout(
+        t.exec('echo BT_OK').then((out) => (out.includes('BT_OK') ? null : `응답에 BT_OK 없음: ${JSON.stringify(out.trim().slice(0, 80))}`), reason),
+        `${sec}초 안에 응답 없음`)
+    }
+    const shell = !ok && execErr === null
     if (this.transport !== t) return
-    this.info = { ...this.info, sftp: ok ? 'ok' : shell ? 'shell' : 'unavailable', canSftp: ok || shell }
+    let sftpError: string | undefined
+    if (!ok) {
+      sftpError = shell ? `SFTP: ${sftpErr}` : `SFTP: ${sftpErr} / 명령 채널: ${execErr}`
+      this.connectLog.add(`파일 전송 확인 (${((Date.now() - started) / 1000).toFixed(1)}초): ${shell ? 'SSH 명령으로 전송' : '사용 불가'} — ${sftpError}`)
+    }
+    this.info = { ...this.info, sftp: ok ? 'ok' : shell ? 'shell' : 'unavailable', sftpError, canSftp: ok || shell }
     send('session:state', this.info)
   }
 

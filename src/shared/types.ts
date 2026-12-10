@@ -506,6 +506,8 @@ export interface SessionInfo {
   /** 접속 뒤 백그라운드로 SFTP 채널을 열어 본 결과 — shell: SFTP 는 안 되지만 SSH 명령(cat·ls)으로 파일을 다룬다,
    *  unavailable: 명령 채널도 안 돼 파일 버튼을 흐리게 */
   sftp?: 'checking' | 'ok' | 'shell' | 'unavailable'
+  /** SFTP·명령 채널 확인이 실패한 이유 (서버 거부 메시지 또는 시간 초과) — 버튼 툴팁·접속 로그에 보인다 */
+  sftpError?: string
   /** 세션 유지(tmux) 로 연 창 */
   persist?: boolean
   /** 붙은 tmux 세션 이름(SSH) — 재접속·탭 복원 때 같은 세션으로 */

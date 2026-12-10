@@ -1,0 +1,93 @@
+{
+  "app": "brightterm",
+  "type": "snippets",
+  "version": 1,
+  "exportedAt": "2026-12-10T07:15:44.784Z",
+  "snippets": [
+    {
+      "name": "AIX · 셸 종류·버전 확인",
+      "body": "echo \"0=$0 shell=$(ps -p $$ -o comm=) SHELL=$SHELL ENV=$ENV KSH93_SWITCHED=$KSH93_SWITCHED\"; (eval 'echo ksh93 ${.sh.version}') 2>/dev/null || echo 'ksh93 아님 (ksh88 등)'; set -o | egrep 'emacs|vi '",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · 이번 창에서 ksh93 시작 (exit 로 복귀)",
+      "body": "/usr/bin/ksh93\nset -o emacs",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · Tab 자동완성 켜기 (현재 ksh93, Tab 두 번 = 목록)",
+      "body": "_bt_lasttab=0; function _bt_keybd { if [[ ${.sh.edchar} == $'\\t' ]]; then if (( _bt_lasttab )); then .sh.edchar=$'\\e='; _bt_lasttab=0; else .sh.edchar=$'\\e\\e'; _bt_lasttab=1; fi; else _bt_lasttab=0; fi; }; set -o emacs; trap _bt_keybd KEYBD; echo 'Tab 완성 켬 (해제: trap - KEYBD)'",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · 방향키 켜기 (현재 ksh88)",
+      "body": "set -o emacs; alias __A=$(print '\\020'); alias __B=$(print '\\016'); alias __C=$(print '\\006'); alias __D=$(print '\\002'); alias __H=$(print '\\001'); echo '방향키 켬 (ksh88 emacs). 완성: Esc Esc, 목록: Esc ='",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · 키 트랩 동작 확인 (입력 뒤 echo $n)",
+      "body": "n=0; trap 'n=$((n+1))' KEYBD; echo '아무 글자나 치고 Enter 뒤 echo $n — 0 이면 키 트랩이 돌지 않음 (확인 뒤 trap - KEYBD)'",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · Tab 키 코드 보기 (끄기: trap - KEYBD)",
+      "body": "trap 'print -n -- \"[$(printf %s \"${.sh.edchar}\" | od -An -tx1 | tr -d \" \")]\"' KEYBD; echo 'Tab 을 눌러 [09] 가 찍히는지 확인'",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · 키 트랩 해제",
+      "body": "trap - KEYBD",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · 영구 설정: 로그인 시 ksh93·방향키·Tab 완성 (백업 후 추가, Enter 로 실행)",
+      "body": "if grep -q 'BrightTerm AIX ksh' ~/.kshrc 2>/dev/null; then echo '이미 설정돼 있습니다 (~/.kshrc 의 BrightTerm AIX ksh 블록)'; else\n  ts=$(date +%Y%m%d%H%M%S)\n  for f in ~/.profile ~/.kshrc; do [ -f $f ] && cp -p $f $f.bak.$ts; done\n  cat >> ~/.profile <<'BT_EOF'\n\n# BrightTerm AIX ksh: 대화형 로그인일 때만 ksh93 으로 전환 (sftp·명령 실행에는 영향 없음)\nexport ENV=$HOME/.kshrc\nif [ -t 0 ] && [ -x /usr/bin/ksh93 ] && [ -z \"$KSH93_SWITCHED\" ]; then\n  export KSH93_SWITCHED=1\n  exec /usr/bin/ksh93\nfi\nBT_EOF\n  cat >> ~/.kshrc <<'BT_EOF'\n\n# BrightTerm AIX ksh: 대화형 셸에서만 (비대화형 sftp·명령 실행은 건드리지 않음)\ncase $- in *i*)\n  set -o emacs\n  HISTSIZE=5000\n  if (eval ': ${.sh.version}') 2>/dev/null; then\n    [ -r ~/.kshrc93 ] && . ~/.kshrc93\n  else\n    alias __A=$(print '\\020') __B=$(print '\\016') __C=$(print '\\006') __D=$(print '\\002') __H=$(print '\\001')\n  fi\n  ;;\nesac\nBT_EOF\n  cat > ~/.kshrc93 <<'BT_EOF'\n# BrightTerm AIX ksh93: Tab 한 번 = 완성(Esc Esc), 이어서 한 번 더 = 목록(Esc =)\n_bt_lasttab=0\nfunction _bt_keybd {\n  if [[ ${.sh.edchar} == $'\\t' ]]; then\n    if (( _bt_lasttab )); then .sh.edchar=$'\\e='; _bt_lasttab=0\n    else .sh.edchar=$'\\e\\e'; _bt_lasttab=1; fi\n  else\n    _bt_lasttab=0\n  fi\n}\ntrap _bt_keybd KEYBD\nBT_EOF\n  echo \"설정했습니다. 백업: ~/.profile.bak.$ts ~/.kshrc.bak.$ts — 새 창으로 접속해 확인하세요\"\nfi",
+      "sendEnter": false
+    },
+    {
+      "name": "AIX · SFTP·명령 채널 점검 (일반 계정)",
+      "body": "echo \"SHELL=$SHELL ENV=$ENV\"; ls -l ~/.profile ~/.kshrc ~/.kshrc93 ~/.cshrc ~/.login 2>/dev/null; ls -l /usr/sbin/sftp-server /usr/libexec/sftp-server 2>/dev/null; egrep -n -i '^[^#]*(Subsystem|ForceCommand|Match|ChrootDirectory|MaxSessions)' /etc/ssh/sshd_config",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · zip 풀기 (Java jar, unzipped 폴더로 — 파일 이름 입력 후 Enter)",
+      "body": "J=$(ls /usr/java*/bin/jar 2>/dev/null | tail -1); [ -n \"$J\" ] || echo 'jar 를 찾지 못했습니다'; mkdir -p unzipped && cd unzipped && \"$J\" xf ../",
+      "sendEnter": false
+    },
+    {
+      "name": "AIX · zip 목록 보기 (Java jar — 파일 이름 입력 후 Enter)",
+      "body": "J=$(ls /usr/java*/bin/jar 2>/dev/null | tail -1); \"$J\" tf ",
+      "sendEnter": false
+    },
+    {
+      "name": "AIX · zip 만들기 (Java jar — \"새.zip 폴더\" 입력 후 Enter)",
+      "body": "J=$(ls /usr/java*/bin/jar 2>/dev/null | tail -1); \"$J\" cfM ",
+      "sendEnter": false
+    },
+    {
+      "name": "AIX · zip 풀기 (Python — \"파일.zip 풀폴더/\" 입력 후 Enter)",
+      "body": "python3 -m zipfile -e ",
+      "sendEnter": false
+    },
+    {
+      "name": "AIX · tar 풀기 (파일 이름 입력 후 Enter)",
+      "body": "tar -xvf ",
+      "sendEnter": false
+    },
+    {
+      "name": "AIX · tar.gz 풀기 (파일 이름을 물어봄)",
+      "body": "f=; read f?'tar.gz 파일: ' && gzip -dc \"$f\" | tar -xvf -",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · vi 기본 설정 (~/.exrc)",
+      "body": "if grep -q showmode ~/.exrc 2>/dev/null; then echo '이미 ~/.exrc 에 설정돼 있습니다'; else printf 'set showmode\\nset ignorecase\\nset autoindent\\n' >> ~/.exrc && echo '~/.exrc 에 showmode·ignorecase·autoindent 를 추가했습니다 (줄 번호: vi 안에서 :set nu)'; fi",
+      "sendEnter": true
+    },
+    {
+      "name": "AIX · vi 사용법 요약 보기",
+      "body": "cat <<'BT_EOF'\n[AIX vi 요약 — vim 과 다른 점]\n- 입력 모드에서 방향키 금지: Esc 로 나와서 이동 (h j k l)\n- u 는 한 번만 되돌림 (다시 u = 되돌린 것을 되돌림), U = 현재 줄 원래대로\n- 영역 선택(v) 없음: 3dd, d}, :10,20d 처럼 지정\n열기/저장: vi 파일 | :w | :wq 또는 ZZ | :q! | :e! (마지막 저장으로)\n입력: i a (앞/뒤) | I A (줄 처음/끝) | o O (아래/위 새 줄) | Esc 로 나옴\n이동: w b 단어 | 0 $ 줄 처음/끝 | 1G 처음 | G 끝 | :120 120번 줄 | Ctrl-f Ctrl-b 화면\n편집: x 글자 | dd 3dd 줄 | dw D | yy 3yy 복사 | p P 붙이기 | r 바꾸기 | cw | . 반복 | J 줄 잇기\n찾기: /글자 ?글자 n N | 바꾸기: :%s/옛/새/g  :10,20s/옛/새/g\n기타: Ctrl-l 다시 그리기 | :set nu / :set nonu 줄 번호 | 붙여넣기 전 :set noai\nBT_EOF",
+      "sendEnter": true
+    }
+  ]
+}
