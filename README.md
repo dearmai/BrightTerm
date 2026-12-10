@@ -49,7 +49,7 @@ make install
 
 Windows의 `make install`은 기본적으로 무인 설치합니다. 설치 마법사를 열려면 `make install SILENT=0`을 사용하세요.
 
-`make build`는 의존성을 준비하고 현재 사용자 인증서 저장소의 코드 서명 키로 서명한 설치형·포터블 파일을 `dist/`에 만듭니다. `make install`은 빌드 후 무인 설치를 실행하고 완료될 때까지 기다립니다. 실행 중인 BrightTerm은 먼저 종료하세요. 서명 인증서 준비와 백업은 [코드 서명 안내](./docs/codesign.md)를 참고하세요. GNU Make 없이 빌드하려면 `npm ci` 후 `npm run dist:win:signed`를 실행하세요.
+`make build`는 의존성을 준비하고 현재 사용자 인증서 저장소의 코드 서명 키로 서명한 설치형·포터블 파일을 `dist/`에 만듭니다. `make install`은 빌드 후 무인 설치를 실행하고 완료될 때까지 기다립니다. 실행 중인 BrightTerm은 먼저 종료하세요. 서명 인증서 준비와 백업은 [코드 서명 안내](./docs/codesign.md)를 참고하세요. Windows 패키지는 PC 별 라이선스 키가 있어야 실행되며, 빌드하려면 `.env`에 라이선스 비밀값이 있어야 합니다. [라이선스 키 안내](./docs/license-keys.md) GNU Make 없이 빌드하려면 `npm ci` 후 `npm run dist:win:signed`를 실행하세요.
 
 ### macOS 소스 빌드 및 설치
 

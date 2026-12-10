@@ -1,5 +1,5 @@
 import type {
-  AdhocTarget, ClipboardInfo, CredentialInput, CredentialMeta, CredentialSecret, GitSyncConfig, GitSyncStatus, GitSyncPreviewResult, Host, ImportCandidate, LaunchItem, LocalPublicKey, RdpCheck, ServerEnv, SessionInfo, SessionMetrics, SftpEntry, SshConfigStatus, StoreData, TmuxCheck, TmuxPick, TotpCode, TotpInput, Transfer, UiRequest, UpdateInfo, VaultStatus
+  AdhocTarget, ClipboardInfo, CredentialInput, CredentialMeta, CredentialSecret, GitSyncConfig, GitSyncStatus, GitSyncPreviewResult, Host, ImportCandidate, LaunchItem, LocalPublicKey, RdpCheck, ServerEnv, SessionInfo, SessionMetrics, SftpEntry, SshConfigStatus, StoreData, TmuxCheck, TmuxPick, TotpCode, TotpInput, Transfer, UiRequest, UpdateInfo, VaultStatus, LicenseStatus
 } from '@shared/types'
 
 interface Bt {
@@ -158,6 +158,10 @@ export const api = {
     openLegal: (kind: 'license' | 'notices' | 'chromium') => bt.call<void>('app:openLegal', kind),
     openExternal: (u: string) => bt.call<void>('app:openExternal', u),
     toggleFullScreen: () => bt.call<void>('app:toggleFullScreen')
+  },
+  license: {
+    status: () => bt.call<LicenseStatus>('license:status'),
+    register: (key: string) => bt.call<LicenseStatus>('license:register', key)
   },
   update: {
     get: () => bt.call<UpdateInfo | null>('update:get'),

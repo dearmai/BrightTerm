@@ -10,6 +10,7 @@ import { Modal, Field, Toggle, Seg } from './ui'
 import { TERMINAL_THEMES } from '../themes'
 import { SHORTCUTS } from './Welcome'
 import { DEFAULT_SETTINGS } from '@shared/types'
+import type { LicenseStatus } from '@shared/types'
 import { isMac, SC, osUnlockText } from '../platform'
 
 type Sec = 'look' | 'input' | 'image' | 'conn' | 'log' | 'security' | 'totp' | 'backup' | 'git-sync' | 'about'
@@ -23,7 +24,8 @@ export function SettingsDialog({ section }: { section?: string }): JSX.Element {
   const st = useApp.getState
   const set = st().setSettings
   const close = (): void => useApp.setState({ dialog: null })
-  useEffect(() => { api.app.info().then(setInfo) }, [])
+  const [license, setLicense] = useState<LicenseStatus | null>(null)
+  useEffect(() => { api.app.info().then(setInfo); api.license.status().then(setLicense, () => {}) }, [])
 
   const nav: [Sec, string, JSX.Element][] = [
     ['look', '모양', <Palette size={15} key="a" />],
@@ -217,6 +219,7 @@ export function SettingsDialog({ section }: { section?: string }): JSX.Element {
                   <div style={{ fontWeight: 700, fontSize: 16 }}>BrightTerm Extended {info?.version}</div>
                   <div className="muted">SSH · Telnet · Serial · 로컬 터미널 — 밝은터</div>
                   <div className="muted" style={{ userSelect: 'text' }}>빌드 {info?.buildId}</div>
+                  {license && <div className="muted" style={{ userSelect: 'text' }}>라이선스 {license.enforced ? `만료일 ${license.expires ?? '—'}` : '검사 안 함 (이 빌드)'}{license.machine ? ` · 기기 코드 ${license.machine}` : ''}</div>}
                   <div className="muted">BrightTerm에서 파생된 비공식 포크 · dearmai</div>
                   <button className="btn sm" onClick={() => api.app.openExternal('https://github.com/Yeosup/BrightTerm')}>원본 BrightTerm 프로젝트</button>
                 </div>

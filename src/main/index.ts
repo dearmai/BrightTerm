@@ -25,6 +25,7 @@ import { saveTotp, totpCodes } from './totp'
 import { handleLaunch, takeLaunches } from './launch'
 import { registerRdp, rdpCount } from './rdp'
 import { MAX_SNIPPET_FILE_BYTES, mergeSnippets, parseSnippets, serializeSnippets } from './snippetsFile'
+import { licenseStatus, registerLicense } from './license'
 import type { AdhocTarget, CredentialInput, CredentialSecret, GitSyncConfig, Group, Host, ImportCandidate, StoreData, TotpInput } from '@shared/types'
 
 /** electron.vite.config.ts 가 빌드할 때 넣는다 */
@@ -518,6 +519,22 @@ app.whenReady().then(() => {
   })
   Menu.setApplicationMenu(process.platform === 'darwin' ? buildMacMenu() : null)
   store.load()
+  // 라이선스가 없으면 등록 화면만 연다 — 접속·동기화·업데이트 확인 등은 등록 뒤에 시작한다
+  handle('license:status', () => licenseStatus())
+  handle('license:register', (key: string) => {
+    const status = registerLicense(key)
+    startFull()
+    return status
+  })
+  createWindow()
+  if (licenseStatus().valid) startFull()
+})
+
+let started = false
+/** 라이선스가 확인된 뒤 한 번만: 나머지 IPC·저장소·동기화·원격 데스크톱·실행 인자 처리 */
+function startFull(): void {
+  if (started) return
+  started = true
   store.onHostsChange = () => scheduleSshConfigSync()
   syncSshConfig()
   vault.init()
@@ -528,13 +545,12 @@ app.whenReady().then(() => {
     if (u) gitSync.schedule(0)
   }
   registerIpc()
-  createWindow()
   registerRdp(win!)
   handleLaunch(launchArgv(process.argv))
   startAutoLock()
   startUpdateCheck()
   gitSync.schedule(0)
-})
+}
 
 app.on('before-quit', () => {
   gitSync.stop()

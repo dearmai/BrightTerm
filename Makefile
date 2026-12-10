@@ -14,7 +14,7 @@ MACOS_INSTALL_DIR ?= /Applications
 ANDROID_GIT_REMOTE ?= https://github.com/dearmai/bright-term-vault.git
 ANDROID_GIT_USERNAME ?= dearmai
 
-.PHONY: help deps build deb install test android-deps android-build android-run
+.PHONY: help deps build deb install test android-deps android-build android-run license license-secret
 
 export ADB ANDROID_SERIAL ANDROID_APK NPM ANDROID_GIT_REMOTE ANDROID_GIT_USERNAME ANDROID_DEPLOY_CONFIG
 
@@ -24,6 +24,8 @@ help:
 	@echo make install SILENT=0  Show the Windows setup wizard instead of silent installation
 	@echo   Windows: after installing, copies the build to BRIGHTTERM_DEPLOY_DIR from .env - see .env.example
 	@echo make deb      Build a Linux deb package, ARCH=arm64 for ARM64
+	@echo make license-secret  Create BRIGHTTERM_LICENSE_SECRET in .env - once, then back it up
+	@echo make license MACHINE=XXXX-XXXX EXPIRES=YYYY-MM-DD [SERIAL=n]  Issue a license key
 	@echo make test     Build and run Linux tests
 	@echo make android-build  Build the Android debug APK
 	@echo make android-run    Build, install and launch via adb
@@ -65,6 +67,13 @@ deb: deps
 
 test: deps
 	$(NPM) run test:linux
+
+# 라이선스 키 발급 (scripts/license.mjs). Windows 패키지 빌드(dist:win*)는 비밀값이 없으면 멈춘다
+license:
+	node --no-warnings scripts/license.mjs --machine "$(or $(MACHINE),$(machine))" --expires "$(or $(EXPIRES),$(expires))" --serial "$(or $(SERIAL),$(serial))"
+
+license-secret:
+	node --no-warnings scripts/license.mjs --init
 
 # Android does not need Electron downloads or native desktop modules.
 android-deps:

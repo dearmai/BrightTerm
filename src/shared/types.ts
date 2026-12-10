@@ -377,6 +377,18 @@ export interface Settings {
 /** 지금 쓰는 것보다 새 버전 — url 은 GitHub 릴리스 페이지 */
 export interface UpdateInfo { version: string; url: string }
 
+/** 라이선스 상태 (src/main/license.ts). enforced=false 면 이 빌드는 검사하지 않는다(개발 실행, Windows 외 OS)
+ *  reason — missing: 키 없음, malformed: 형식 오류, mismatch: 다른 PC 키, expired: 만료, machine: 기기 코드를 못 읽음,
+ *  build: 비밀값 없이 만든 빌드 */
+export interface LicenseStatus {
+  valid: boolean
+  enforced: boolean
+  machine: string | null
+  reason?: 'missing' | 'malformed' | 'mismatch' | 'expired' | 'machine' | 'build'
+  expires?: string
+  file?: string
+}
+
 export interface GitSyncConfig { enabled: boolean; remote: string; branch: string }
 export interface GitSyncStatus {
   config: GitSyncConfig

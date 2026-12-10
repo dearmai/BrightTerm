@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { restoreWorkspace, startWorkspaceSaving } from './workspace'
 import { useApp } from './state'
 import { api } from './api'
@@ -18,6 +18,8 @@ import { ImportDialog } from './components/ImportDialog'
 import { SshKeyDialog } from './components/SshKeyDialog'
 import { ConnectLogDialog } from './components/ConnectLogDialog'
 import { UiRequestDialog } from './components/UiRequestDialog'
+import { LicenseScreen } from './components/LicenseScreen'
+import type { LicenseStatus } from '@shared/types'
 import { ContextMenu, Toasts, ConfirmDialog, PromptDialog } from './components/ui'
 
 function useGlobalWiring(): void {
@@ -140,7 +142,7 @@ function useShortcuts(): void {
   }, [])
 }
 
-export default function App(): JSX.Element {
+function MainApp(): JSX.Element {
   const loaded = useApp((s) => s.loaded)
   const vault = useApp((s) => s.vault)
   const settings = useApp((s) => s.settings)
@@ -223,4 +225,15 @@ export default function App(): JSX.Element {
       {locked && <LockScreen overlay={tabsCount > 0} />}
     </div>
   )
+}
+
+/** 라이선스를 먼저 확인한다 — 없으면 등록 화면만 띄우고, 메인 프로세스도 나머지 기능을 열지 않는다 */
+export default function App(): JSX.Element {
+  const [license, setLicense] = useState<LicenseStatus | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { api.license.status().then(setLicense, (e) => setError((e as Error).message)) }, [])
+  if (error) return <div className="app" style={{ padding: 24 }}>라이선스 상태를 확인하지 못했습니다: {error}</div>
+  if (!license) return <div className="app" />
+  if (!license.valid) return <LicenseScreen status={license} onValid={setLicense} />
+  return <MainApp />
 }

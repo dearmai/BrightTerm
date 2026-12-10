@@ -2,6 +2,9 @@ import { readFileSync, writeFileSync } from 'fs'
 import { resolve } from 'path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { createRequire } from 'module'
+
+const { envValue } = createRequire(import.meta.url)('./scripts/read-env.cjs') as { envValue: (name: string) => string }
 
 const LAST_BUILD_ID_FILE = '.last-build-id'
 
@@ -18,6 +21,16 @@ function nextBuildId(version: string): string {
   return id
 }
 
+/** 라이선스 비밀값(BRIGHTTERM_LICENSE_SECRET, 환경 변수 → .env)을 가려서 넣는다. src/main/license.ts 의 mask 와 같아야 한다.
+ *  없으면 개발용 값과 dev=true — Windows 패키지는 이 상태면 등록 화면에서 멈춘다(scripts/license.mjs --check 가 빌드 전에 막는다) */
+function licenseDefine(): string {
+  const value = envValue('BRIGHTTERM_LICENSE_SECRET')
+  const dev = !value
+  const bytes = Buffer.from(value || 'brightterm-development-secret')
+  const mask = (i: number): number => ((i * 73 + 0xa5) & 0xff) ^ 0x5a
+  return JSON.stringify({ masked: [...bytes].map((b, i) => b ^ mask(i)), dev })
+}
+
 export default defineConfig(({ command }) => {
   const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
   const buildId = command === 'build' ? nextBuildId(version) : `${version}_dev`
@@ -25,7 +38,7 @@ export default defineConfig(({ command }) => {
     main: {
       plugins: [externalizeDepsPlugin()],
       resolve: { alias: { '@shared': resolve('src/shared') } },
-      define: { __BUILD_ID__: JSON.stringify(buildId) }
+      define: { __BUILD_ID__: JSON.stringify(buildId), __BT_LICENSE__: licenseDefine() }
     },
     preload: {
       plugins: [externalizeDepsPlugin()],

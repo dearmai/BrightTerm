@@ -60,3 +60,33 @@
 
 - SFTP 실패 이유 기록은 실제 AIX 서버나 실패 상황 재현으로 확인하지 않았다. 사용자가 새 빌드로 접속 상세 로그를 확인해야 한다.
 - AIX ksh88·ksh93 에서 스니펫을 실제 실행하지 않았다. 사용자 환경에서 ksh93 의 KEYBD 트랩이 `trap` 목록에 보이지 않고 Tab 완성이 되지 않는 문제는 아직 원인을 확인하지 못했다(키 트랩 동작 확인 스니펫으로 진단 예정).
+
+## 2026-12-10 — 2차 반입 포터블 배포, Windows 라이선스 키
+
+### 변경 내용
+
+- 2차 반입 폴더에 BrightTerm Extended 1.3.0 포터블을 넣도록 요청받았다(`mg-carry-in-2nd` 스킬). OneDrive 배포 폴더의 포터블은 12-02 빌드(`f105f5f+dirty`)라 HEAD `53ae7e1`(미커밋 변경 없음)에서 `make build` 로 다시 만들었다(빌드 ID `1.3.0_20261210_1`, 서명 인증서 `07848F6B…`).
+  - 임시 대기 폴더 `D:\eactive\mg-cor\tools-2nd\BrightTerm\1.3.0\`: 포터블 exe, 서명 exe 에서 꺼낸 `BrightTerm-codesign-07848F6B.cer`, `install-cert.cmd`, `LICENSE.txt`, `NOTICE.txt`, `README.md`, `SHA256SUMS.txt`. `INVENTORY.md` 에 1차와 같은 ID `BTERM` 행과 변경 이력 추가.
+  - 반입 폴더 `MGCOR-외부공유\2012XX-2차반입\`: 위 배포 파일(라이선스·고지는 `BrightTerm-` 접두어)을 넣고 `SHA256SUMS.txt` 에 BrightTerm 항목만 추가(Depot 항목 유지). 기존 BrightTerm 파일은 없어 지운 것 없음.
+- win-tools 세션(`D:\works\win-tools`)의 라이선스 기능을 참고해 BrightTerm 에 PC 별 라이선스 키를 적용하도록 요청받았다. 사용자 선택: 당장은 Windows 빌드만(향후 다른 OS), 라이선스가 없거나 만료되면 등록 화면만 표시.
+  - `src/main/licenseCore.ts`: 기기 코드(MachineGuid 해시 8자리, I·L·O·U 제외), UUID 모양 키(발급 번호 16비트 + 만료일 16비트 + HMAC-SHA256 태그 96비트), 검증. win-tools 와 구조는 같고 구분 문자열이 달라 키가 서로 통하지 않는다. 앱과 키 생성기가 같은 파일을 쓴다(Node 타입 제거 실행).
+  - `src/main/license.ts`: 패키징된 Windows 빌드에서만 검사(`BRIGHTTERM_LICENSE_ENFORCE=1` 은 시험용으로 켜기만), `reg.exe` 로 MachineGuid 읽기, 키 파일 `brightterm.lic` 를 데이터 폴더와 실행 파일 옆(포터블은 `PORTABLE_EXECUTABLE_DIR`)에서 읽고 데이터 폴더에 저장. 다른 OS 는 `machineId()` 에 식별값만 더하면 되게 나눴다.
+  - `src/main/index.ts`: 시작 시 `license:status`·`license:register` 만 열고 창을 띄운다. 유효할 때만 나머지 IPC·볼트·Git 동기화·SSH 설정 동기화·원격 데스크톱·실행 인자·업데이트 확인을 시작한다(`startFull`). 등록에 성공하면 다시 시작하지 않고 이어서 연다 — 포터블은 임시 폴더에서 돌아 `app.relaunch()` 하면 런처가 그 폴더를 지울 수 있다.
+  - 화면: `LicenseScreen.tsx`(기기 코드·복사, 키 입력, 이유 표시, 긴 설명은 HelpTip), `App.tsx` 가 라이선스를 먼저 확인, 설정 → 정보에 만료일·기기 코드 한 줄.
+  - 비밀값 `BRIGHTTERM_LICENSE_SECRET` 은 환경 변수 → `.env` 에서 읽어 `electron.vite.config.ts` 가 가린 바이트로 넣는다. 없으면 개발용 값과 `dev` 표시 — 그런 Windows 패키지는 등록 화면에서 멈춘다. `dist:win`·`dist:win:signed` 앞에 `npm run license:check` 를 두어 비밀값이 없으면 빌드를 멈춘다.
+  - `scripts/license.mjs`, `make license-secret`(처음 한 번), `make license MACHINE=… EXPIRES=… [SERIAL=…]`. 손으로 적은 기기 코드(소문자·공백·O/0·I·L/1)를 바로잡고 지난 날짜는 거부한다.
+  - 문서 `docs/license-keys.md`(비밀값 준비·백업·여러 빌드 PC, 발급·등록·갱신), README 링크, `.env.example`.
+
+### 직접 검증한 결과
+
+- 반입: 빌드 결과와 복사본 SHA-256 일치, 반입 폴더 `sha256sum -c SHA256SUMS.txt` 7개 모두 OK, Authenticode 서명자·DigiCert 타임스탬프 확인(이 PC 는 루트 미등록이라 `UnknownError`), `.cer` 는 1차 반입 `.cer` 와 바이트 동일, `install-cert.cmd` 에 PowerShell 없음.
+- 라이선스: `tsc --noEmit`, `electron-vite build` 통과. `npm run test:license` 6건(고정 벡터, HMAC 구조, win-tools 키 거부, 날짜, 기기 코드 보정, 기기·비밀값·만료·형식·위조) 통과.
+- `test/e2e-license.mjs` 통과: 키 없으면 등록 화면만 뜨고 `store:get` 이 열리지 않음, 다른 PC·만료·형식 오류 키 거부, 올바른 키 등록 뒤 재시작 없이 볼트 화면과 `brightterm.lic` 생성, 다시 실행하면 등록 화면 없음, 만료된 파일이면 만료일 표시, 실행 파일 옆 키 인식.
+- 검사하지 않는 개발 실행이 그대로인지 `test/e2e-snippets-file.mjs` 통과로 확인. 빌드 결과 `out/main/index.js` 에 비밀값 원문(개발용 값) 없음, 가린 바이트만 있음.
+- 이 PC 의 MachineGuid 를 `reg.exe` 로 읽어 기기 코드 `VZDM-54C6` 확인. 비밀값이 없을 때 `make license` 가 안내와 함께 멈춤.
+
+### 검증 범위
+
+- 이 PC `.env` 에 `BRIGHTTERM_LICENSE_SECRET` 이 아직 없어(키 관리 결정이라 만들지 않음) 라이선스가 들어간 Windows 패키지는 빌드·실행하지 않았다. 지금 상태로는 `make build`·`make install` 이 `license:check` 에서 멈춘다. VM 빌드 PC 에도 같은 값을 넣어야 한다.
+- 2차 반입에 넣은 1.3.0 포터블은 라이선스 기능 이전 빌드다. 포터블 exe 실행, 인증서 등록 뒤 서명 상태, 폐쇄망·Windows 11 26H2 동작, 악성코드 검사·반입 심사는 하지 않았다.
+- 정보 화면·라이선스 문서의 "개인·회사 업무 사용 무료" 문구와 라이선스 키 요구가 맞지 않게 읽힐 수 있어 사용자 결정이 필요하다.
